@@ -1,0 +1,134 @@
+openapi: 3.2.0
+info:
+  title: API REST de Pedidos
+  version: 1.0.0
+  description: API en memoria para administrar pedidos y demostrar semántica HTTP e idempotencia.
+servers:
+  - url: http://localhost:3000
+paths:
+  /pedidos:
+    get:
+      summary: Lista pedidos con filtros, ordenamiento y paginación
+      parameters:
+        - $ref: '#/components/parameters/Estado'
+        - $ref: '#/components/parameters/Cliente'
+        - $ref: '#/components/parameters/Sort'
+        - $ref: '#/components/parameters/Order'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200': { description: Página de pedidos, content: { application/json: { schema: { $ref: '#/components/schemas/PaginaPedidos' } } } }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    post:
+      summary: Crea un pedido
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: Clave de 1 a 255 caracteres para evitar efectos duplicados en reintentos.
+          schema: { type: string, minLength: 1, maxLength: 255 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CrearPedido' }
+            example: { cliente: Juan Pérez, producto: Laptop, cantidad: 1, total: 1200 }
+      responses:
+        '201':
+          description: Pedido creado
+          headers: { Location: { schema: { type: string }, description: URI relativa del nuevo pedido } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/Pedido' } } }
+        '200': { description: Repetición idempotente; se devuelve el pedido original, content: { application/json: { schema: { $ref: '#/components/schemas/Pedido' } } } }
+        '409': { $ref: '#/components/responses/IdempotencyConflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /pedidos/{id}:
+    parameters:
+      - $ref: '#/components/parameters/PedidoId'
+    get:
+      summary: Consulta un pedido por identificador
+      responses:
+        '200': { description: Pedido encontrado, content: { application/json: { schema: { $ref: '#/components/schemas/Pedido' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    patch:
+      summary: Actualiza parcialmente un pedido no cancelado
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/ActualizarPedido' } } }
+      responses:
+        '200': { description: Pedido actualizado, content: { application/json: { schema: { $ref: '#/components/schemas/Pedido' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      summary: Cancela lógicamente un pedido sin borrarlo
+      responses:
+        '200': { description: Pedido con estado cancelado, content: { application/json: { schema: { $ref: '#/components/schemas/Pedido' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+components:
+  parameters:
+    PedidoId: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    Estado: { name: estado, in: query, schema: { $ref: '#/components/schemas/EstadoPedido' } }
+    Cliente: { name: cliente, in: query, schema: { type: string }, example: Juan }
+    Sort: { name: sort, in: query, schema: { type: string, enum: [fechaCreacion, total], default: fechaCreacion } }
+    Order: { name: order, in: query, schema: { type: string, enum: [asc, desc], default: desc } }
+    Page: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+    Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 10 } }
+  responses:
+    ValidationError: { description: Datos inválidos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    NotFound: { description: Pedido o ruta no encontrada, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Conflict: { description: Conflicto de estado, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    IdempotencyConflict: { description: La clave ya se usó con una solicitud diferente, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  schemas:
+    EstadoPedido: { type: string, enum: [pendiente, procesando, completado, cancelado] }
+    CrearPedido:
+      type: object
+      additionalProperties: false
+      required: [cliente, producto, cantidad]
+      properties:
+        cliente: { type: string, minLength: 1, maxLength: 120 }
+        producto: { type: string, minLength: 1, maxLength: 120 }
+        cantidad: { type: integer, minimum: 1 }
+        total: { type: number, exclusiveMinimum: 0, description: Si se omite, toma el valor de cantidad para facilitar la demo. }
+    ActualizarPedido:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        cliente: { type: string, minLength: 1, maxLength: 120 }
+        producto: { type: string, minLength: 1, maxLength: 120 }
+        cantidad: { type: integer, minimum: 1 }
+        total: { type: number, exclusiveMinimum: 0 }
+        estado: { $ref: '#/components/schemas/EstadoPedido' }
+    Pedido:
+      allOf:
+        - $ref: '#/components/schemas/CrearPedido'
+        - type: object
+          required: [id, estado, fechaCreacion, fechaActualizacion]
+          properties:
+            id: { type: string, format: uuid }
+            estado: { $ref: '#/components/schemas/EstadoPedido' }
+            fechaCreacion: { type: string, format: date-time }
+            fechaActualizacion: { type: string, format: date-time }
+    PaginaPedidos:
+      type: object
+      required: [page, limit, total, totalPages, data]
+      properties:
+        page: { type: integer }
+        limit: { type: integer }
+        total: { type: integer }
+        totalPages: { type: integer }
+        data: { type: array, items: { $ref: '#/components/schemas/Pedido' } }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, details]
+          properties:
+            code: { type: string, example: VALIDATION_ERROR }
+            message: { type: string, example: Los datos enviados no son válidos }
+            details: { type: array, items: {} }
