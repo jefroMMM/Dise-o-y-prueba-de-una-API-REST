@@ -1,0 +1,38 @@
+@host = http://localhost:3000
+
+### 1. Creación exitosa: 201 + Location
+POST {{host}}/pedidos
+Content-Type: application/json
+Idempotency-Key: video-misma-clave
+
+{"cliente":"Juan","producto":"Laptop","cantidad":1,"total":1200}
+
+### 2. Error de validación: 422
+POST {{host}}/pedidos
+Content-Type: application/json
+
+{"cliente":"","producto":"","cantidad":0}
+
+### 3. Misma clave + mismos datos: 200 y mismo id
+POST {{host}}/pedidos
+Content-Type: application/json
+Idempotency-Key: video-misma-clave
+
+{"cliente":"Juan","producto":"Laptop","cantidad":1,"total":1200}
+
+### 4. Misma clave + datos diferentes: 409
+POST {{host}}/pedidos
+Content-Type: application/json
+Idempotency-Key: video-misma-clave
+
+{"cliente":"Juan","producto":"Mouse","cantidad":1,"total":30}
+
+### 5. Clave diferente + mismos datos: 201 y nuevo id
+POST {{host}}/pedidos
+Content-Type: application/json
+Idempotency-Key: video-clave-distinta
+
+{"cliente":"Juan","producto":"Laptop","cantidad":1,"total":1200}
+
+### 6. Dos filtros + ordenamiento + paginación
+GET {{host}}/pedidos?estado=pendiente&cliente=juan&sort=total&order=asc&page=1&limit=1
